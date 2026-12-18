@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the older run (saves minutes).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-app
+      - run: npm run lint
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up the app
+        id: setup
+        uses: ./.github/actions/setup-app
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Show the exact Node.js version
+        run: echo "Testing on Node.js ${{ steps.setup.outputs.node-version }}"
+
+      - run: npm run test:coverage
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-node-${{ matrix.node-version }}
+          path: coverage/
+          retention-days: 7
+
+      - name: Tell the team
+        if: failure()
+        run: echo "::error::Tests failed on Node ${{ matrix.node-version }}. Check the logs above."
+
+  build:
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the container image (no push yet)
+        run: docker build -t quickcart:ci .
+
+      - name: Write a job summary
+        run: |
+          {
+            echo "## QuickCart build"
+            echo ""
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| Lint | passed |"
+            echo "| Tests (Node 22 and 24) | passed |"
+            echo "| Image build | passed |"
+          } >> "$GITHUB_STEP_SUMMARY"
