@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The platform team's golden path: lint + tests in one line.
+  ci:
+    uses: puneetgavri/platform/.github/workflows/node-ci.yml@v1
+    with:
+      node-versions: '["22", "24"]'
+
+  build:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the container image (no push yet)
+        run: docker build -t quickcart:ci .
+
+      - name: Write a job summary
+        run: |
+          {
+            echo "## QuickCart build"
+            echo ""
+            echo "Lint and tests ran in the platform team's reusable workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
