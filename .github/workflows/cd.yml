@@ -1,0 +1,51 @@
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-staging:
+    runs-on: [self-hosted, codespace]   # our "server": the runner in your Codespace
+    environment: staging
+    env:
+      PORT: ${{ vars.APP_PORT }}        # 8081, from the staging environment
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image (once, for this commit)
+        run: docker build -t "quickcart:$GITHUB_SHA" .
+
+      - name: Start the new version
+        run: |
+          docker rm -f quickcart-staging || true   # remove the old version, if any
+          docker run -d --name quickcart-staging -p "$PORT:3000" \
+            -e APP_ENV=staging -e GIT_SHA="$GITHUB_SHA" "quickcart:$GITHUB_SHA"
+
+      - name: Smoke test
+        run: |
+          sleep 5
+          curl --fail "http://localhost:$PORT/health"
+
+  deploy-production:
+    needs: deploy-staging
+    runs-on: [self-hosted, codespace]
+    environment: production             # waits for your approval
+    concurrency: deploy-production      # one production deploy at a time
+    env:
+      PORT: ${{ vars.APP_PORT }}        # 8080, from the production environment
+    steps:
+      - name: Start the same image (no rebuild)
+        run: |
+          docker rm -f quickcart-production || true   # remove the old version, if any
+          docker run -d --name quickcart-production -p "$PORT:3000" \
+            -e APP_ENV=production -e GIT_SHA="$GITHUB_SHA" "quickcart:$GITHUB_SHA"
+
+      - name: Smoke test
+        run: |
+          sleep 5
+          curl --fail "http://localhost:$PORT/health"
